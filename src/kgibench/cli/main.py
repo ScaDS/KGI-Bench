@@ -324,7 +324,10 @@ def _movie_confs(dataset: Dataset, stage_i: int) -> dict[str, Any]:
     "-o",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
-    help="Write JSON results to this path (default: <input_dir>/eval_results.json or ./eval_results.json).",
+    help=(
+        "Write JSON results to this path (default: <input_dir>/eval_results.json or ./eval_results.json). "
+        "With --benchmark, the default is <stage_dir>/eval_results.json and --output needs a single stage."
+    ),
 )
 @click.option(
     "--benchmark",
@@ -383,6 +386,13 @@ def evaluate_cmd(
             if not stage_dirs:
                 raise click.ClickException(f"No stage_{stage} found under {input}")
 
+        if output is not None and len(stage_dirs) > 1:
+            raise click.ClickException(
+                "--output names one file; with --benchmark it requires a single stage "
+                "(pass --stage or a stage_<n> directory). Without --output, results are "
+                "written to <stage_dir>/eval_results.json."
+            )
+
         for stage_dir in stage_dirs:
             i = _stage_index(stage_dir)
             kg_path = _resolve_kg_input(stage_dir)
@@ -403,13 +413,10 @@ def evaluate_cmd(
             )
             results = KgpipeEvaluator().run(tg, metric_objs, confs)
 
-            if output in None:
-                print(json.dumps(_results_to_jsonable(results), indent=2))
-            else:
-                out_path = stage_dir / "eval_results.json"
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_text(json.dumps(_results_to_jsonable(results), indent=2))
-                console.print(f"[green]✓ Wrote[/green] {out_path}")
+            out_path = output if output is not None else stage_dir / "eval_results.json"
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(_results_to_jsonable(results), indent=2))
+            console.print(f"[green]✓ Wrote[/green] {out_path}")
         return
 
     kg_path = _resolve_kg_input(input)
