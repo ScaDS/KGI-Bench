@@ -24,12 +24,20 @@ The Movie preset expects either:
 
 It writes `eval_results.json` into each evaluated stage directory. `--output FILE` writes to that file instead and requires a single stage (`--stage N` or a `stage_<n>` directory).
 
-For each evaluated `split_<n>` the preset reads two files that the Zenodo 1.2.0 archive (`inc_movie_kg_datasets.tar.gz`) does not contain:
+For each evaluated `split_<n>` the preset reads two evaluation files. The Zenodo 1.2.0 archive (`inc_movie_kg_datasets.tar.gz`) has them for `film_1k` and `film_10k` but not for `film_100`:
 
 - `split_<n>/kg/reference/meta/verified_entities_no_seed.csv`
 - `split_<n>/kg/reference/data_agg_eval_noo.nt`
 
 Without them the command stops with `Verified entities file not found` or `Reference KG not found`.
+
+To create them for `film_100`, use the recipe the published files were made with (both commands write to new paths):
+
+```bash
+pyodibel data no-seed-entities film_100 --output gold/film_100      # ODIBEL
+kgibench prepare subtract film_100/split_<n>/kg/reference/data_agg.nt \
+  film_100/split_0/kg/seed/data.nt -o data_agg_eval_noo.nt --keep-labels --keep-types
+```
 
 ```bash
 kgibench evaluate --benchmark movie \
