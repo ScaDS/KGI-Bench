@@ -24,6 +24,7 @@ from kgpipe_eval.metrics.entity_alignment import EntityAlignmentMetric
 from kgpipe_eval.metrics.triple_alignment import TripleAlignmentConfig, TripleAlignmentMetric
 from kgpipe_eval.utils.alignment_utils import EntityAlignmentConfig
 from kgpipe_eval.utils.kg_utils import Term
+from kgibench.metrics.triple_alignment import StratifiedTripleAlignmentConfig, StratifiedTripleAlignmentMetric
 
 
 console = Console()
@@ -295,7 +296,20 @@ def _movie_confs(dataset: Dataset, stage_i: int) -> dict[str, Any]:
         "DuplicateMetric": dup_cfg,
         "EntityAlignmentMetric": ent_cfg,
         "TripleAlignmentMetric": tri_cfg,
+        "StratifiedTripleAlignmentMetric": StratifiedTripleAlignmentConfig(**tri_cfg.model_dump()),
     }
+
+
+LITERAL_MATCHING = ("embedding", "stratified", "both")
+
+
+def _movie_metrics(literal_matching: str) -> List[Metric]:
+    metrics: List[Metric] = [CountMetric(), EntityAlignmentMetric(), DuplicateMetric()]
+    if literal_matching in ("embedding", "both"):
+        metrics.append(TripleAlignmentMetric())
+    if literal_matching in ("stratified", "both"):
+        metrics.append(StratifiedTripleAlignmentMetric())
+    return metrics
 
 
 @cli.command(name="evaluate")
@@ -347,6 +361,18 @@ def _movie_confs(dataset: Dataset, stage_i: int) -> dict[str, Any]:
     default=None,
     help="If INPUT is a pipeline output dir with stage_* subdirs, evaluate only this stage number.",
 )
+@click.option(
+    "--literal-matching",
+    type=click.Choice(LITERAL_MATCHING, case_sensitive=False),
+    default="embedding",
+    show_default=True,
+    help=(
+        "Triple alignment for literal objects in the benchmark preset. 'embedding': TripleAlignmentMetric "
+        "(text embeddings, one pair per subject and predicate; the published results). 'stratified': "
+        "StratifiedTripleAlignmentMetric (numbers, dates and booleans by value, strings by embedding, "
+        "one-to-one). 'both': run both."
+    ),
+)
 def evaluate_cmd(
     input: Path,
     metrics: tuple[str, ...],
@@ -355,6 +381,7 @@ def evaluate_cmd(
     benchmark: str | None,
     bench_data: Path | None,
     stage: int | None,
+    literal_matching: str = "embedding",
 ) -> None:
     """
     Evaluate a generated KG with selected metrics (new `kgpipe_eval` API).
@@ -399,12 +426,7 @@ def evaluate_cmd(
             console.print(f"[bold]Loading KG[/bold] (stage {i}): {kg_path}")
             tg = KgManager.load_kg(kg_path)
 
-            metric_objs: List[Metric] = [
-                CountMetric(),
-                EntityAlignmentMetric(),
-                DuplicateMetric(),
-                TripleAlignmentMetric(),
-            ]
+            metric_objs = _movie_metrics(literal_matching.lower())
             confs = _movie_confs(dataset, i)
 
             console.print(

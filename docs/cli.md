@@ -45,6 +45,24 @@ kgibench evaluate --benchmark movie \
   /path/to/pipeline_output_dir
 ```
 
+### Literal matching
+
+`--literal-matching` selects how literal objects are aligned in the triple alignment:
+
+| Value | Metric | Literal objects |
+| --- | --- | --- |
+| `embedding` (default) | `TripleAlignmentMetric` | Text embedding similarity (MiniLM, threshold 0.5), datatype ignored, only the most similar pair per subject and predicate. These are the published results. |
+| `stratified` | `StratifiedTripleAlignmentMetric` | By type: numbers by value (`48` = `48.0` = `4.8E1`, `48` ≠ `84`), dates at the coarser common precision (`1995` = `1995-03-01`), booleans by value, strings and mixed kinds by the same embedding similarity. One-to-one over all values of a subject and predicate. Reference values that are equal by type count as covered together. |
+| `both` | both | For comparing the two. |
+
+Untyped values (from JSON or text sources) are parsed as numbers or dates when they look like one. No unit conversion is done: DBpedia unit datatypes (`http://dbpedia.org/datatype/Length`) carry no unit, so `2700` (mm) and `2.517` (m) stay different. `StratifiedTripleAlignmentMetric` also reports how many literal alignments each rule made (`literal_alignments_number`, `_temporal`, `_boolean`, `_embedding`, `_duplicate`).
+
+```bash
+kgibench evaluate --benchmark movie --literal-matching both \
+  --bench-data /path/to/movie/dataset \
+  /path/to/pipeline_output_dir
+```
+
 Evaluate only one stage:
 
 ```bash
