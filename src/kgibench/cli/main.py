@@ -107,6 +107,11 @@ def prepare_subtract_cmd(
     console.print(f"[green]✓ Wrote[/green] {output} ({len(out)} triples)")
 
 
+from kgibench.robustness.cli import robustness as _robustness  # noqa: E402
+
+cli.add_command(_robustness)
+
+
 @cli.command(name="list-metrics")
 @click.option(
     "--group",
