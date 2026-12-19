@@ -73,18 +73,19 @@ def bench(tmp_path: Path) -> Path:
     return root
 
 
-def _evaluate(bench: Path, stage_dir: Path) -> dict[str, dict[str, float]]:
-    result = CliRunner().invoke(cli_main.cli, ["evaluate", str(stage_dir), "--benchmark", "movie", "--bench-data", str(bench)],
-                                catch_exceptions=False)
+def _evaluate(bench: Path, stage_dir: Path, *options: str) -> dict[str, dict[str, float]]:
+    result = CliRunner().invoke(cli_main.cli, ["evaluate", str(stage_dir), "--benchmark", "movie", "--bench-data", str(bench),
+                                               *options], catch_exceptions=False)
     assert result.exit_code == 0, result.output
     data = json.loads((stage_dir / "eval_results.json").read_text())
     return {m["metric"]: {x["name"]: x["value"] for x in m["measurements"]} for m in data}
 
 
-def test_counts_on_a_known_result(bench: Path, tmp_path: Path):
+@pytest.mark.parametrize("cache", ["--embedding-cache", "--no-embedding-cache"])
+def test_counts_on_a_known_result(bench: Path, tmp_path: Path, cache: str):
     stage = tmp_path / "run" / "stage_1"
     _write(stage / "result_eval.nt", "\n".join(RESULT) + "\n")
-    scores = _evaluate(bench, stage)
+    scores = _evaluate(bench, stage, cache)
 
     # Entities: the seed entity ford is ignored on the prediction side. Model T matches by label and
     # type. The 747 has no type, so the type filter rejects it: one false positive, one false negative.
@@ -122,3 +123,20 @@ def test_entity_alignment_when_every_predicted_entity_is_a_seed_entity(bench: Pa
     stage = tmp_path / "run" / "stage_1"
     _write(stage / "result_eval.nt", "\n".join(SEED) + "\n")
     assert _evaluate(bench, stage)["EntityAlignmentMetric"]["tp"] == 0
+
+
+def test_each_graph_is_parsed_once_per_stage(bench: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """kgpipe_eval re-parses a KG given as a path on every access; the preset passes parsed graphs (#12)."""
+    stage = tmp_path / "run" / "stage_1"
+    _write(stage / "result_eval.nt", "\n".join(RESULT) + "\n")
+    parsed: list[str] = []
+    original = cli_main.Graph.parse
+
+    def counting_parse(self, source=None, *args, **kwargs):
+        parsed.append(Path(str(source)).name)
+        return original(self, source, *args, **kwargs)
+
+    monkeypatch.setattr(cli_main.Graph, "parse", counting_parse)
+    _evaluate(bench, stage)
+    assert parsed.count("result_eval.nt") == 1
+    assert parsed.count("data_agg_eval_noo.nt") == 1
