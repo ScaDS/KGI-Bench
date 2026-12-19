@@ -8,6 +8,10 @@ unchanged.
 A cached vector can differ from a fresh one in the last float bits, because the text is encoded in
 another batch (up to about 2e-7 per component for all-MiniLM-L6-v2 on the CPU). A similarity can
 therefore land on the other side of a threshold only when it is that close to it.
+
+Uncached texts are encoded in sorted order. Without that, the batches follow the order in which
+texts first appear, i.e. the line order of the N-Triples file, so the same triple set written in
+another order could score differently (seen on film_10k as a few triples and duplicates).
 """
 
 from __future__ import annotations
@@ -32,7 +36,8 @@ class CachingEncoder:
         single = isinstance(sentences, str)
         texts = [sentences] if single else list(sentences)
         self.requested += len(texts)
-        missing = list(dict.fromkeys(t for t in texts if t not in self.cache))
+        # Sorted, so the batches (and the last float bits) do not depend on input order (#12).
+        missing = sorted({t for t in texts if t not in self.cache})
         if missing:
             kwargs = {k: v for k, v in kwargs.items() if k != "show_progress_bar"}
             vectors = self.model.encode(missing, convert_to_numpy=True, show_progress_bar=False, **kwargs)
