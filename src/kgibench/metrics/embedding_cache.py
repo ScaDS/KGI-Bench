@@ -52,6 +52,25 @@ class CachingEncoder:
         return getattr(self.model, name)
 
 
+def select_device(device: str = "auto") -> str:
+    """Put the shared model on ``device`` ("auto": CUDA when torch sees a GPU, else CPU); return its name.
+
+    kgpipe's ``get_model()`` already moves the model to CUDA when available; "cpu" moves it back, so
+    a run can reproduce CPU scores on a GPU machine. GPU and CPU vectors differ in the last bits, so
+    counts can differ slightly between devices (similarities close to a threshold or tied).
+    """
+    import torch
+    from kgpipe.util.embeddings import st_emb
+
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("--device cuda: torch sees no CUDA device (install KGI-Bench with the 'cuda' extra)")
+    target = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
+    model = st_emb.get_model()
+    inner = model.model if isinstance(model, CachingEncoder) else model
+    inner.to(target)
+    return str(inner.device)
+
+
 def install() -> CachingEncoder:
     """Make ``get_model()`` return a caching wrapper of the shared model (idempotent)."""
     from kgpipe.util.embeddings import st_emb

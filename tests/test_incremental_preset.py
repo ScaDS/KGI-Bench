@@ -140,3 +140,22 @@ def test_each_graph_is_parsed_once_per_stage(bench: Path, tmp_path: Path, monkey
     _evaluate(bench, stage)
     assert parsed.count("result_eval.nt") == 1
     assert parsed.count("data_agg_eval_noo.nt") == 1
+
+
+def test_device_cpu_gives_the_known_counts(bench: Path, tmp_path: Path):
+    stage = tmp_path / "run" / "stage_1"
+    _write(stage / "result_eval.nt", "\n".join(RESULT) + "\n")
+    scores = _evaluate(bench, stage, "--device", "cpu")
+    assert (scores["EntityAlignmentMetric"]["tp"], scores["TripleAlignmentMetric"]["tp"]) == (1, 7)
+
+
+def test_device_cuda_without_a_gpu_fails_clearly(bench: Path, tmp_path: Path):
+    torch = pytest.importorskip("torch")
+    if torch.cuda.is_available():
+        pytest.skip("a CUDA device is present")
+    stage = tmp_path / "run" / "stage_1"
+    _write(stage / "result_eval.nt", "\n".join(RESULT) + "\n")
+    result = CliRunner().invoke(cli_main.cli, ["evaluate", str(stage), "--benchmark", "movie", "--bench-data", str(bench),
+                                               "--device", "cuda"])
+    assert result.exit_code != 0
+    assert "torch sees no CUDA device" in str(result.exception)

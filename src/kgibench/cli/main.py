@@ -394,6 +394,13 @@ def _movie_metrics(literal_matching: str) -> List[Metric]:
         "Cached vectors can differ from fresh ones in the last float bits (other batching)."
     ),
 )
+@click.option(
+    "--device",
+    type=click.Choice(["auto", "cpu", "cuda"], case_sensitive=False),
+    default="auto",
+    show_default=True,
+    help="Device for the embedding model. 'auto' uses CUDA when torch sees a GPU (needs the 'cuda' extra).",
+)
 def evaluate_cmd(
     input: Path,
     metrics: tuple[str, ...],
@@ -404,12 +411,15 @@ def evaluate_cmd(
     stage: int | None,
     literal_matching: str = "embedding",
     embedding_cache: bool = True,
+    device: str = "auto",
 ) -> None:
     """
     Evaluate a generated KG with selected metrics (new `kgpipe_eval` API).
 
     INPUT may be a KG file (e.g. .nt) or a KGpipe stage output directory containing `result_eval.nt`.
     """
+    if benchmark is not None or metrics:
+        console.print(f"[bold]Embedding device[/bold]: {embedding_cache_module.select_device(device.lower())}")
     if embedding_cache:
         embedding_cache_module.install()
 
