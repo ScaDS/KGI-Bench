@@ -136,3 +136,11 @@ pip install -e .
 ```
 
 Optional extras: `dev`, `cpu` / `cuda` (PyTorch), `ml` (transformers, sentence-transformers).
+
+For the embedding-based metrics on an NVIDIA GPU, install the CUDA build of PyTorch (CUDA 13.0 wheels; see `[[tool.uv.index]]` in pyproject.toml for other CUDA versions):
+
+```bash
+uv sync --extra ml --extra cuda
+```
+
+`kgibench evaluate --device auto` (the default) then embeds on the GPU; `--device cpu` forces the CPU. GPU and CPU embeddings differ in the last float bits, so counts can differ by a few aligned triples between devices; compare scores computed on the same device.
