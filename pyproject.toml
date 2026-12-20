@@ -12,7 +12,6 @@ authors = [
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "kgcore @ git+https://github.com/Vehnem/kgcore.git",
     "KGpipe @ git+https://github.com/ScaDS/KGpipe.git",
 ]
 
