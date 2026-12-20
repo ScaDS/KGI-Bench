@@ -24,6 +24,8 @@ from kgpipe_eval.metrics.entity_alignment import EntityAlignmentMetric
 from kgpipe_eval.metrics.triple_alignment import TripleAlignmentConfig, TripleAlignmentMetric
 from kgpipe_eval.utils.alignment_utils import EntityAlignmentConfig
 from kgpipe_eval.utils.kg_utils import Term
+from kgibench.metrics.triple_alignment import StratifiedTripleAlignmentConfig, StratifiedTripleAlignmentMetric
+from kgibench.metrics import embedding_cache as embedding_cache_module
 
 
 console = Console()
@@ -104,6 +106,11 @@ def prepare_subtract_cmd(
     fmt = "nt" if suffix in (".nt", ".ntriples") else None
     out.serialize(destination=str(output), format=fmt)
     console.print(f"[green]✓ Wrote[/green] {output} ({len(out)} triples)")
+
+
+from kgibench.robustness.cli import robustness as _robustness  # noqa: E402
+
+cli.add_command(_robustness)
 
 
 @cli.command(name="list-metrics")
@@ -233,6 +240,11 @@ def _stage_index(stage_dir: Path) -> int:
         raise click.ClickException(f"Invalid stage dir name (expected stage_<n>): {stage_dir.name}") from e
 
 
+def _parse_graph(path: Path) -> Graph:
+    """Parse a KG file once. kgpipe_eval re-parses a KG given as a path on every access (#12)."""
+    return Graph().parse(str(path))
+
+
 def _movie_bench_verified_entities_path(dataset: Dataset, i: int) -> Path:
     """
     Movie benchmark convention: use the reference entities file with the `_no_seed` suffix.
@@ -261,6 +273,7 @@ def _movie_confs(dataset: Dataset, stage_i: int) -> dict[str, Any]:
     reference_kg = dataset.splits[f"split_{stage_i}"].kg_reference.root / "data_agg_eval_noo.nt"
     if not reference_kg.exists():
         raise click.ClickException(f"Reference KG not found for split_{stage_i}: {reference_kg}")
+    reference_kg = _parse_graph(reference_kg)  # shared by the triple metrics and their entity alignment
 
     dup_cfg = DuplicateConfig(
         entity_alignment_config=EntityAlignmentConfig(
@@ -295,7 +308,20 @@ def _movie_confs(dataset: Dataset, stage_i: int) -> dict[str, Any]:
         "DuplicateMetric": dup_cfg,
         "EntityAlignmentMetric": ent_cfg,
         "TripleAlignmentMetric": tri_cfg,
+        "StratifiedTripleAlignmentMetric": StratifiedTripleAlignmentConfig(**tri_cfg.model_dump()),
     }
+
+
+LITERAL_MATCHING = ("embedding", "stratified", "both")
+
+
+def _movie_metrics(literal_matching: str) -> List[Metric]:
+    metrics: List[Metric] = [CountMetric(), EntityAlignmentMetric(), DuplicateMetric()]
+    if literal_matching in ("embedding", "both"):
+        metrics.append(TripleAlignmentMetric())
+    if literal_matching in ("stratified", "both"):
+        metrics.append(StratifiedTripleAlignmentMetric())
+    return metrics
 
 
 @cli.command(name="evaluate")
@@ -347,6 +373,34 @@ def _movie_confs(dataset: Dataset, stage_i: int) -> dict[str, Any]:
     default=None,
     help="If INPUT is a pipeline output dir with stage_* subdirs, evaluate only this stage number.",
 )
+@click.option(
+    "--literal-matching",
+    type=click.Choice(LITERAL_MATCHING, case_sensitive=False),
+    default="embedding",
+    show_default=True,
+    help=(
+        "Triple alignment for literal objects in the benchmark preset. 'embedding': TripleAlignmentMetric "
+        "(text embeddings, one pair per subject and predicate; the published results). 'stratified': "
+        "StratifiedTripleAlignmentMetric (numbers, dates and booleans by value, strings by embedding, "
+        "one-to-one). 'both': run both."
+    ),
+)
+@click.option(
+    "--embedding-cache/--no-embedding-cache",
+    default=True,
+    show_default=True,
+    help=(
+        "Encode each distinct label or literal once per run and reuse it across metrics and stages. "
+        "Cached vectors can differ from fresh ones in the last float bits (other batching)."
+    ),
+)
+@click.option(
+    "--device",
+    type=click.Choice(["auto", "cpu", "cuda"], case_sensitive=False),
+    default="auto",
+    show_default=True,
+    help="Device for the embedding model. 'auto' uses CUDA when torch sees a GPU (needs the 'cuda' extra).",
+)
 def evaluate_cmd(
     input: Path,
     metrics: tuple[str, ...],
@@ -355,12 +409,20 @@ def evaluate_cmd(
     benchmark: str | None,
     bench_data: Path | None,
     stage: int | None,
+    literal_matching: str = "embedding",
+    embedding_cache: bool = True,
+    device: str = "auto",
 ) -> None:
     """
     Evaluate a generated KG with selected metrics (new `kgpipe_eval` API).
 
     INPUT may be a KG file (e.g. .nt) or a KGpipe stage output directory containing `result_eval.nt`.
     """
+    if benchmark is not None or metrics:
+        console.print(f"[bold]Embedding device[/bold]: {embedding_cache_module.select_device(device.lower())}")
+    if embedding_cache:
+        embedding_cache_module.install()
+
     # Benchmark preset: evaluate an entire pipeline output directory (stage_*) with curated configs.
     if benchmark is not None:
         if benchmark.lower() != "movie":
@@ -397,14 +459,9 @@ def evaluate_cmd(
             i = _stage_index(stage_dir)
             kg_path = _resolve_kg_input(stage_dir)
             console.print(f"[bold]Loading KG[/bold] (stage {i}): {kg_path}")
-            tg = KgManager.load_kg(kg_path)
+            tg = KgManager.load_kg(_parse_graph(kg_path))
 
-            metric_objs: List[Metric] = [
-                CountMetric(),
-                EntityAlignmentMetric(),
-                DuplicateMetric(),
-                TripleAlignmentMetric(),
-            ]
+            metric_objs = _movie_metrics(literal_matching.lower())
             confs = _movie_confs(dataset, i)
 
             console.print(
@@ -422,7 +479,7 @@ def evaluate_cmd(
     kg_path = _resolve_kg_input(input)
     console.print(f"[bold]Loading KG[/bold]: {kg_path}")
 
-    tg = KgManager.load_kg(kg_path)
+    tg = KgManager.load_kg(_parse_graph(kg_path) if kg_path.is_file() else kg_path)
 
     reg = _metric_registry()
     if metrics:
