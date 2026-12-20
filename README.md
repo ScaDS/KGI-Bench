@@ -144,3 +144,7 @@ uv sync --extra ml --extra cuda
 ```
 
 `kgibench evaluate --device auto` (the default) then embeds on the GPU; `--device cpu` forces the CPU. GPU and CPU embeddings differ in the last float bits, so counts can differ by a few aligned triples between devices; compare scores computed on the same device.
+
+## Development
+
+Parts of the code and documentation were written with the help of Claude Code (Anthropic) and reviewed by the maintainers.
