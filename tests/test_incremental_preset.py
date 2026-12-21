@@ -117,8 +117,6 @@ def test_seed_only_result_gets_no_credit_for_new_content(bench: Path, tmp_path: 
     assert tri["fp"] == len(SEED) - 2
 
 
-@pytest.mark.xfail(strict=True, raises=RuntimeError,
-                   reason="kgpipe_eval EntityAlignment fails on an empty prediction (all entities ignored as seed)")
 def test_entity_alignment_when_every_predicted_entity_is_a_seed_entity(bench: Path, tmp_path: Path):
     stage = tmp_path / "run" / "stage_1"
     _write(stage / "result_eval.nt", "\n".join(SEED) + "\n")

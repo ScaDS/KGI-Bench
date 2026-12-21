@@ -837,7 +837,7 @@ wheels = [
 [[package]]
 name = "kgcore"
 version = "0.1.0"
-source = { git = "https://github.com/Vehnem/kgcore.git#62aad8b1937fe613f4b28372d142961fbfe78547" }
+source = { git = "https://github.com/Vehnem/kgcore.git?rev=62aad8b1937fe613f4b28372d142961fbfe78547#62aad8b1937fe613f4b28372d142961fbfe78547" }
 dependencies = [
     { name = "click" },
     { name = "pydantic" },
@@ -906,7 +906,7 @@ provides-extras = ["dev", "docs", "cpu", "cuda", "ml"]
 [[package]]
 name = "kgpipe"
 version = "0.7.0"
-source = { git = "https://github.com/ScaDS/KGpipe.git#41520b5609e6f08d41a77890714bddabba5fecec" }
+source = { git = "https://github.com/ScaDS/KGpipe.git#cda99736278acb1403452195746859174376a1c4" }
 dependencies = [
     { name = "click" },
     { name = "docker" },
@@ -924,10 +924,12 @@ dependencies = [
     { name = "rdflib" },
     { name = "redis" },
     { name = "rich" },
+    { name = "scipy" },
     { name = "seaborn" },
     { name = "sparqlwrapper" },
     { name = "streamlit-elements" },
     { name = "tiktoken" },
+    { name = "tqdm" },
     { name = "uvicorn" },
 ]
 

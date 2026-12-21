@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from click.testing import CliRunner
@@ -24,7 +25,7 @@ def pipeline_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     bench = tmp_path / "film_100"
     bench.mkdir()
 
-    monkeypatch.setattr(cli_main, "load_dataset", lambda path: object())
+    monkeypatch.setattr(cli_main, "load_dataset", lambda path: SimpleNamespace(ontology=path / "ontology.ttl"))
     monkeypatch.setattr(cli_main, "_movie_confs", lambda dataset, i: {})
     monkeypatch.setattr(cli_main.KgManager, "load_kg", staticmethod(lambda path: path))
     monkeypatch.setattr(cli_main.KgpipeEvaluator, "run", lambda self, tg, metrics, confs: [])
@@ -66,3 +67,21 @@ def test_movie_preset_output_option_rejects_several_stages(pipeline_output: Path
     assert result.exit_code != 0
     assert "single stage" in result.output
     assert not (tmp_path / "all.json").exists()
+
+
+def test_movie_preset_runs_consistency_metrics_by_default():
+    names = [type(m).__name__ for m in cli_main._movie_metrics("embedding")]
+    assert names[:4] == ["CountMetric", "EntityAlignmentMetric", "DuplicateMetric", "TripleAlignmentMetric"]
+    assert set(names[4:]) == {m.__name__ for m in cli_main.CONSISTENCY_METRICS}
+    assert [type(m).__name__ for m in cli_main._movie_metrics("embedding", consistency=False)] == names[:4]
+
+
+def test_movie_preset_consistency_needs_an_ontology(pipeline_output: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(cli_main, "load_dataset", lambda path: SimpleNamespace(ontology=None))
+    bench = pipeline_output.parent / "film_100"
+    result = CliRunner().invoke(cli_main.cli, ["evaluate", str(pipeline_output), "--benchmark", "movie",
+                                               "--bench-data", str(bench)])
+    assert result.exit_code != 0
+    assert "--no-consistency" in result.output
+    ok = _invoke(str(pipeline_output), "--benchmark", "movie", "--bench-data", str(bench), "--no-consistency")
+    assert ok.exit_code == 0, ok.output

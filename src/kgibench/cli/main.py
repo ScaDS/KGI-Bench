@@ -22,6 +22,15 @@ from kgpipe.datasets.multipart_multisource import Dataset, load_dataset
 from kgpipe_eval.metrics.duplicates import DuplicateConfig, DuplicateMetric
 from kgpipe_eval.metrics.entity_alignment import EntityAlignmentMetric
 from kgpipe_eval.metrics.triple_alignment import TripleAlignmentConfig, TripleAlignmentMetric
+from kgpipe_eval.metrics.consistency_violations import (
+    ConsistencyViolationsConfig,
+    DatatypeFormatMetric,
+    DatatypeMetric,
+    DisjointDomainMetric,
+    DomainMetric,
+    RangeMetric,
+    RelationDirectionMetric,
+)
 from kgpipe_eval.utils.alignment_utils import EntityAlignmentConfig
 from kgpipe_eval.utils.kg_utils import Term
 from kgibench.metrics.triple_alignment import StratifiedTripleAlignmentConfig, StratifiedTripleAlignmentMetric
@@ -304,23 +313,39 @@ def _movie_confs(dataset: Dataset, stage_i: int) -> dict[str, Any]:
         ignored_entities=_movie_bench_ignored_entities(dataset),
     )
 
-    return {
+    confs: dict[str, Any] = {
         "DuplicateMetric": dup_cfg,
         "EntityAlignmentMetric": ent_cfg,
         "TripleAlignmentMetric": tri_cfg,
         "StratifiedTripleAlignmentMetric": StratifiedTripleAlignmentConfig(**tri_cfg.model_dump()),
     }
+    if dataset.ontology is not None:
+        consistency_cfg = ConsistencyViolationsConfig(ontology_path=dataset.ontology)
+        confs.update({m.__name__: consistency_cfg for m in CONSISTENCY_METRICS})
+    return confs
 
 
 LITERAL_MATCHING = ("embedding", "stratified", "both")
 
+# Ontology checks of the paper's semantic evaluation (benchmarks/kgi-bench-movie, 9f935ad).
+CONSISTENCY_METRICS: tuple[type[Metric], ...] = (
+    DisjointDomainMetric,
+    DomainMetric,
+    RangeMetric,
+    RelationDirectionMetric,
+    DatatypeMetric,
+    DatatypeFormatMetric,
+)
 
-def _movie_metrics(literal_matching: str) -> List[Metric]:
+
+def _movie_metrics(literal_matching: str, consistency: bool = True) -> List[Metric]:
     metrics: List[Metric] = [CountMetric(), EntityAlignmentMetric(), DuplicateMetric()]
     if literal_matching in ("embedding", "both"):
         metrics.append(TripleAlignmentMetric())
     if literal_matching in ("stratified", "both"):
         metrics.append(StratifiedTripleAlignmentMetric())
+    if consistency:
+        metrics.extend(m() for m in CONSISTENCY_METRICS)
     return metrics
 
 
@@ -401,6 +426,15 @@ def _movie_metrics(literal_matching: str) -> List[Metric]:
     show_default=True,
     help="Device for the embedding model. 'auto' uses CUDA when torch sees a GPU (needs the 'cuda' extra).",
 )
+@click.option(
+    "--consistency/--no-consistency",
+    default=True,
+    show_default=True,
+    help=(
+        "With --benchmark: also run the ontology consistency metrics (disjoint domain, domain, range, "
+        "relation direction, datatype, datatype format) against the dataset's ontology.ttl."
+    ),
+)
 def evaluate_cmd(
     input: Path,
     metrics: tuple[str, ...],
@@ -412,6 +446,7 @@ def evaluate_cmd(
     literal_matching: str = "embedding",
     embedding_cache: bool = True,
     device: str = "auto",
+    consistency: bool = True,
 ) -> None:
     """
     Evaluate a generated KG with selected metrics (new `kgpipe_eval` API).
@@ -461,8 +496,12 @@ def evaluate_cmd(
             console.print(f"[bold]Loading KG[/bold] (stage {i}): {kg_path}")
             tg = KgManager.load_kg(_parse_graph(kg_path))
 
-            metric_objs = _movie_metrics(literal_matching.lower())
             confs = _movie_confs(dataset, i)
+            if consistency and dataset.ontology is None:
+                raise click.ClickException(
+                    f"--consistency needs an ontology.ttl in {bench_data}; pass --no-consistency to skip"
+                )
+            metric_objs = _movie_metrics(literal_matching.lower(), consistency)
 
             console.print(
                 f"[bold]Running metrics[/bold] (stage {i}): "
